@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>לוח פתקים - מתוקן</title>
+<style>
+  :root{
+    --board-bg: #ffffff;
+    --page-bg: #f4f4f4;
+  }
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: var(--page-bg);
+    margin: 0;
+    padding: 20px;
+    direction: rtl;
+  }
+
+  /* הלוח - חשוב position:relative */
+  #board {
+    width: 100%;
+    max-width: 1000px;
+    height: 500px;
+    background: var(--board-bg); /* לבן */
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+    margin: 0 auto 18px;
+    position: relative; /* פתקיים יהיו יחסיים ללוח */
+    overflow: hidden;
+  }
+
+  /* כפתורי פלוס ופח בצד ימין על גבי הדף */
+  #controls {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    z-index: 40;
+  }
+  button.controlBtn {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: none;
+    color: white;
+    font-size: 26px;
+    cursor: pointer;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.12);
+  }
+  #addNoteBtn { background: #4caf50; }
+  #trashBtn { background: #333; }
+
+  /* חלון יצירת פתק (popup) */
+  #notePopup {
+    position: fixed;
+    top: 110px;
+    right: 20px;
+    width: 240px;
+    background: #fff;
+    border-radius: 10px;
+    padding: 12px;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.12);
+    z-index: 45;
+    display: none;
+  }
+  #notePopup p { margin: 8px 0 6px; font-size: 14px; }
+  #notePopup input[type=text], #notePopup select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    font-size: 14px;
+  }
+  #notePopup button#saveNote {
+    margin-top:10px;
+    width:100%;
+    padding:8px;
+    border-radius:6px;
+    border:none;
+    background:#1976d2;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
+  }
+
+  /* פתקים על הלוח */
+  .note {
+    position: absolute; /* יחסית ל#board */
+    width: 160px;
+    min-height: 90px;
+    padding: 10px;
+    border-radius: 8px;
+    box-shadow: 0 6px 14px rgba(0,0,0,0.12);
+    user-select: none;
+    cursor: grab;
+    color: #111;
+    transition: transform .12s linear;
+    z-index: 10;
+  }
+  .note.grabbing { cursor: grabbing; }
+
+  /* כפתורים מעל הטקסט (מעל) */
+  .note .top-buttons {
+    position: absolute;
+    top: 6px;
+    left: 6px; /* בצד שמאל (כיוון RTL) */
+    display: flex;
+    gap: 6px;
+    z-index: 12;
+  }
+  .note .top-buttons button {
+    width: 26px; height: 26px; border-radius: 50%;
+    border:none; color:white; font-weight:bold; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    padding:0;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+  }
+  .note .delBtn { background:#e53935; }
+  .note .editBtn { background:#000; }
+
+  .note strong { display:block; font-size:15px; margin-top:18px; }
+  .note em { display:block; font-size:13px; color:#222; opacity:0.9; margin-top:6px; font-style:normal; color:rgba(0,0,0,0.6); }
+
+  /* אנימציות */
+  @keyframes sparkle {
+    0% { box-shadow: 0 0 0px transparent; transform: scale(0.95); }
+    50% { box-shadow: 0 0 20px gold, 0 0 40px #ffd54f; transform: scale(1.03); }
+    100% { box-shadow: 0 0 0px transparent; transform: scale(1); }
+  }
+  .note.show { animation: sparkle .45s ease; }
+
+  @keyframes suck {
+    0% { transform: translateY(0) scale(1) rotate(0); opacity:1; }
+    100% { transform: translateY(-40px) scale(0) rotate(360deg); opacity:0; }
+  }
+
+  /* המקרא מתחת ללוח */
+  #legend {
+    max-width: 1000px;
+    margin: 4px auto 40px;
+    background: #fff;
+    padding: 14px;
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .legend-item { display:flex; align-items:flex-start; gap:10px; margin-bottom:10px; }
+  .legend-color { width:20px; height:20px; border-radius:50%; flex-shrink:0; margin-top:3px; }
+  @media (max-width:600px){
+    #notePopup { right:12px; top:140px; }
+    #controls { right:12px; top:12px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- הכפתורים -->
+<div id="controls">
+  <button id="addNoteBtn" class="controlBtn">+</button>
+  <button id="trashBtn" class="controlBtn">🗑️</button>
+</div>
+
+<!-- הלוח -->
+<div id="board"></div>
+
+<!-- המקרא מתחת ללוח -->
+<div id="legend">
+  <div class="legend-item"><div class="legend-color" style="background:#ffeb3b"></div><strong>צהוב</strong> – דברים שאני צריך לעשות למחר, למשל שיעורי בית או הכנה למבחן.</div>
+  <div class="legend-item"><div class="legend-color" style="background:#ff8a80"></div><strong>אדום</strong> – דברים שאצטרך להגיד להורים (אמא/אבא).</div>
+  <div class="legend-item"><div class="legend-color" style="background:#80d8ff"></div><strong>כחול</strong> – דברים שקרו לי היום (אירועים, חוויות).</div>
+  <div class="legend-item"><div class="legend-color" style="background:#ccff90"></div><strong>ירוק</strong> – משימות שלי להיום.</div>
+  <div class="legend-item"><div class="legend-color" style="background:#e1bee7"></div><strong>סגול</strong> – אחר / דברים כלליים.</div>
+</div>
+
+<!-- פופאפ הוספה/עריכה (נשתמש באותו פופאף גם לעריכה) -->
+<div id="notePopup">
+  <p>בחר צבע (חובה)</p>
+  <select id="colorSelect">
+    <option value="">-- בחר צבע --</option>
+    <option value="#ffeb3b">צהוב</option>
+    <option value="#ff8a80">אדום</option>
+    <option value="#80d8ff">כחול</option>
+    <option value="#ccff90">ירוק</option>
+    <option value="#e1bee7">סגול</option>
+  </select>
+
+  <p>המשימה (חובה)</p>
+  <input id="textInput" type="text" placeholder="מה לכתוב?" />
+
+  <p>קטגוריה (אופציונלי)</p>
+  <input id="catInput" type="text" placeholder="למשל בית/חברים/לימודים" />
+
+  <button id="saveNote">הוסף פתק</button>
+</div>
+
+<script>
+/* אלמנטים עיקריים */
+const board = document.getElementById('board');
+const addNoteBtn = document.getElementById('addNoteBtn');
+const trashBtn = document.getElementById('trashBtn');
+const notePopup = document.getElementById('notePopup');
+const colorSelect = document.getElementById('colorSelect');
+const textInput = document.getElementById('textInput');
+const catInput = document.getElementById('catInput');
+const saveNoteBtn = document.getElementById('saveNote');
+
+let editingNote = null; // אם עריכה פעילה -> האובייקט של הפתק לעריכה
+
+/* פתיחת פופאפ בלחיצה על + */
+addNoteBtn.addEventListener('click', (e) => {
+  // אפס טקסטים והצג
+  editingNote = null;
+  colorSelect.value = "";
+  textInput.value = "";
+  catInput.value = "";
+  saveNoteBtn.innerText = 'הוסף פתק';
+  notePopup.style.display = 'block';
+  e.stopPropagation();
+});
+
+/* סגירת הפופאפ כשמקליקים מחוץ לו */
+document.addEventListener('click', (e) => {
+  if (notePopup.style.display === 'block' && !notePopup.contains(e.target) && e.target !== addNoteBtn) {
+    notePopup.style.display = 'none';
+    editingNote = null;
+  }
+});
+notePopup.addEventListener('click', (e)=> e.stopPropagation());
+
+/* צור או עדכן פתק */
+saveNoteBtn.addEventListener('click', () => {
+  const color = colorSelect.value;
+  const text = textInput.value.trim();
+  const cat = catInput.value.trim();
+
+  if (!text) return;           // טקסט חובה
+  if (!color) return;          // צבע חובה
+
+  if (editingNote) {
+    // אנימציית פיצול/מיזוג לפני עדכון
+    editingNote.classList.add('show'); // ensure visible
+    editingNote.animate([
+      { transform: 'scaleX(1)', opacity:1 },
+      { transform: 'scaleX(0)', opacity:0.4, offset:0.5 },
+      { transform: 'scaleX(1)', opacity:1 }
+    ], { duration: 420, easing:'ease-in-out' });
+
+    // עדכון אחרי חצי מהזמן
+    setTimeout(()=>{
+      updateNoteContent(editingNote, text, cat, color);
+      editingNote = null;
+    }, 220);
+  } else {
+    createNoteElement(text, cat, color);
+  }
+
+  // איפוס וסגירה
+  colorSelect.value = "";
+  textInput.value = "";
+  catInput.value = "";
+  notePopup.style.display = 'none';
+});
+
+/* פונקציה ליצירת פתק ולהוסיף ללוח */
+function createNoteElement(text, cat, color){
+  const note = document.createElement('div');
+  note.className = 'note';
+  note.style.background = color;
+
+  // מיקום התחלתי אקראי בתוך הלוח (לא מחוץ לגבולות)
+  const boardRect = board.getBoundingClientRect();
+  const left = Math.max(10, Math.floor(Math.random() * (board.clientWidth - 180)));
+  const top = Math.max(10, Math.floor(Math.random() * (board.clientHeight - 120)));
+  note.style.left = left + 'px';
+  note.style.top = top + 'px';
+
+  // מבנה תוכן: כפתורים מעל הטקסט, אז תוכן
+  const topBtns = document.createElement('div');
+  topBtns.className = 'top-buttons';
+
+  const delBtn = document.createElement('button');
+  delBtn.className = 'delBtn';
+  delBtn.textContent = '×';
+  delBtn.title = 'מחק פתק';
+  topBtns.appendChild(delBtn);
+
+  const editBtn = document.createElement('button');
+  editBtn.className = 'editBtn';
+  editBtn.textContent = '✎';
+  editBtn.title = 'ערוך פתק';
+  topBtns.appendChild(editBtn);
+
+  note.appendChild(topBtns);
+
+  const content = document.createElement('div');
+  content.innerHTML = `<strong>${escapeHtml(text)}</strong>`;
+  if (cat) content.innerHTML += `<br><em>${escapeHtml(cat)}</em>`;
+  note.appendChild(content);
+
+  board.appendChild(note);
+
+  // אנימציית "ניצוץ" בהוספה
+  note.classList.add('show');
+  setTimeout(()=> note.classList.remove('show'), 600);
+
+  // מחיקה עם אנימציית שאיבה
+  delBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    note.style.animation = 'suck 420ms forwards';
+    setTimeout(()=> note.remove(), 420);
+  });
+
+  // עריכה - פותח את אותו הפופאפ עם הערכים ומסמן editingNote
+  editBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    editingNote = note;
+    // מלא פופאפ בערכים הנוכחיים
+    const curText = note.querySelector('strong').innerText;
+    const curCat = note.querySelector('em') ? note.querySelector('em').innerText : '';
+    const curColor = rgbToHex(getComputedStyle(note).backgroundColor);
+    colorSelect.value = curColor || "";
+    textInput.value = curText;
+    catInput.value = curCat;
+    saveNoteBtn.innerText = 'שנה פתק';
+    notePopup.style.display = 'block';
+  });
+
+  // גרירה חלקה ומהירה (לוח הוא האב)
+  enableFastDrag(note, board);
+}
+
+/* עדכון תוכן של פתק קיים */
+function updateNoteContent(note, text, cat, color){
+  note.querySelector('strong').innerText = text;
+  if (cat) {
+    if (note.querySelector('em')) note.querySelector('em').innerText = cat;
+    else note.querySelector('div:last-child').innerHTML += `<br><em>${escapeHtml(cat)}</em>`;
+  } else {
+    if (note.querySelector('em')) note.querySelector('em').remove();
+  }
+  note.style.background = color;
+}
+
+/* הפח - מוחק את כל הפתקים עם אנימציית שאיבה */
+trashBtn.addEventListener('click', () => {
+  const notes = Array.from(board.querySelectorAll('.note'));
+  if (!notes.length) return;
+  notes.forEach((n, i) => {
+    // פיזור זמני בין האנימציות - נראה יפה יותר
+    setTimeout(()=> {
+      n.style.animation = 'suck 420ms forwards';
+      setTimeout(()=> n.remove(), 420);
+    }, i*70);
+  });
+});
+
+/* גרירה מהירה: track mouse movement יחסית ללוח */
+function enableFastDrag(el, container){
+  let startX = 0, startY = 0;
+  let origX = 0, origY = 0;
+  let dragging = false;
+
+  el.addEventListener('mousedown', (e)=>{
+    // אם לחצו על כפתור בתוך הפתק - לא להתחיל גרירה
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    dragging = true;
+    el.classList.add('grabbing');
+    startX = e.clientX;
+    startY = e.clientY;
+    // מקבל מיקום יחסי בתוך ה-container
+    origX = el.offsetLeft;
+    origY = el.offsetTop;
+    // העלאת z-index כדי שהפתק יהיה מעל אחרים בזמן גרירה
+    el.style.zIndex = 1000;
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+
+  function onMove(e){
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    let nx = origX + dx;
+    let ny = origY + dy;
+    // גבולות בתוך הלוח
+    nx = Math.max(6, Math.min(nx, container.clientWidth - el.offsetWidth - 6));
+    ny = Math.max(6, Math.min(ny, container.clientHeight - el.offsetHeight - 6));
+    el.style.left = nx + 'px';
+    el.style.top = ny + 'px';
+  }
+
+  function onUp(){
+    dragging = false;
+    el.classList.remove('grabbing');
+    el.style.zIndex = 10;
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  }
+}
+
+/* עזרות: המרת rgb() ל hex */
+function componentToHex(c) {
+  const hex = Number(c).toString(16);
+  return hex.length == 1 ? "0" + hex : hex;
+}
+function rgbToHex(rgb) {
+  if (!rgb) return '';
+  const m = rgb.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+  if (!m) return '';
+  return "#" + componentToHex(m[1]) + componentToHex(m[2]) + componentToHex(m[3]);
+}
+
+/* בטחון: בריחת טקסט (מניעת הזרקת HTML) */
+function escapeHtml(unsafe) {
+  return unsafe
+    .replaceAll('&','&amp;')
+    .replaceAll('<','&lt;')
+    .replaceAll('>','&gt;')
+    .replaceAll('"','&quot;')
+    .replaceAll("'",'&#039;');
+}
+</script>
+</body>
+</html>
+
+
+
